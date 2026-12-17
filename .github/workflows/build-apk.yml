@@ -22,13 +22,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Install dependencies and bundle app UI
         env:
           VITE_API_BASE_URL: ${{ inputs.cloud_api_url || 'https://ais-pre-ekgprwq6hc6mtrsy7m6daw-908692435717.asia-southeast1.run.app' }}
         run: |
-          npm ci
+          npm install
           npm run build
           rm -rf android-app/app/src/main/assets
           mkdir -p android-app/app/src/main/assets

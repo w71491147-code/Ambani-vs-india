@@ -78,10 +78,10 @@ class MainActivity : ComponentActivity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest
+                view: WebView?,
+                request: WebResourceRequest?
             ): WebResourceResponse? {
-                val url = request.url
+                val url = request?.url ?: return null
                 if (url.host == "appassets.androidplatform.net") {
                     val direct = assetLoader.shouldInterceptRequest(url)
                     if (direct != null) return direct
@@ -94,14 +94,14 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
+                view: WebView?,
+                request: WebResourceRequest?
             ): Boolean {
-                val url = request.url
+                val url = request?.url ?: return false
                 if (url.host == "appassets.androidplatform.net") {
                     return false
                 }
-                // Keep auth/firebase flows inside app when needed, open external links safely
+                // Open external links safely
                 if (url.scheme == "http" || url.scheme == "https") {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                     return true

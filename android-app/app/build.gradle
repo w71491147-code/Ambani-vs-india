@@ -31,10 +31,6 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
-
-    androidResources {
-        noCompress += ['js', 'css', 'html', 'svg', 'png', 'jpg', 'woff2']
-    }
 }
 
 dependencies {
