@@ -1,0 +1,6 @@
+{
+  "name": "MyCloud Drive",
+  "description": "Secure multi-device cloud storage with real-time folder sync, streaming file previews, and 500 MB Free or 2 GB Premium plans.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+cloud_storage/
+android-app/app/src/main/assets/
+android-app/.gradle/
+android-app/**/build/

@@ -1,0 +1,275 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, storage plan quota, and cross-device session revocation timestamp.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "premium"]
+        },
+        "storageLimitBytes": {
+          "type": "number"
+        },
+        "usedBytes": {
+          "type": "number"
+        },
+        "tokensValidAfter": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "plan",
+        "storageLimitBytes",
+        "usedBytes",
+        "tokensValidAfter",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConnectedDevice": {
+      "title": "ConnectedDevice",
+      "description": "Active or revoked browser/device session connected to a user's MyCloud Drive account.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["desktop", "tablet", "mobile"]
+        },
+        "browser": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "os": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "deviceName",
+        "deviceType",
+        "browser",
+        "os",
+        "revoked",
+        "lastActiveAt",
+        "createdAt"
+      ]
+    },
+    "FolderItem": {
+      "title": "FolderItem",
+      "description": "Hierarchical folder or subfolder inside a user's private cloud drive.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isTrashed": {
+          "type": "boolean"
+        },
+        "trashedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "parentId",
+        "isTrashed",
+        "trashedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FileItem": {
+      "title": "FileItem",
+      "description": "Uploaded file metadata synchronized across devices, linked to authenticated server-side cloud blob storage.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["image", "video", "audio", "pdf", "document", "archive", "other"]
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "storageKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "isShared": {
+          "type": "boolean"
+        },
+        "shareToken": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sharedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "isTrashed": {
+          "type": "boolean"
+        },
+        "trashedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "mimeType",
+        "category",
+        "sizeBytes",
+        "folderId",
+        "storageKey",
+        "isShared",
+        "shareToken",
+        "sharedAt",
+        "isTrashed",
+        "trashedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and quota metadata."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/ConnectedDevice" },
+      "description": "Connected devices registered to the user's account."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/FolderItem" },
+      "description": "User folders and subfolders."
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/FileItem" },
+      "description": "User files metadata synced across devices."
+    }
+  }
+}

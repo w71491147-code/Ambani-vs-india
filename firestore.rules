@@ -1,0 +1,342 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidPlanQuota(plan, limitBytes) {
+      return (plan == 'free' && limitBytes == 524288000) ||
+             (plan == 'premium' && limitBytes == 2147483648);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'photoURL',
+          'plan', 'storageLimitBytes', 'usedBytes', 'tokensValidAfter',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL',
+          'plan', 'storageLimitBytes', 'usedBytes', 'tokensValidAfter',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 320 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.photoURL is string && data.photoURL.size() <= 1024 &&
+        data.plan is string &&
+        data.storageLimitBytes is number &&
+        isValidPlanQuota(data.plan, data.storageLimitBytes) &&
+        data.usedBytes is number && data.usedBytes >= 0 && data.usedBytes <= data.storageLimitBytes &&
+        data.tokensValidAfter is number && data.tokensValidAfter >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConnectedDevice(data, userId, deviceId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'deviceName', 'deviceType',
+          'browser', 'os', 'revoked', 'lastActiveAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'deviceName', 'deviceType',
+          'browser', 'os', 'revoked', 'lastActiveAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == deviceId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+        data.deviceType in ['desktop', 'tablet', 'mobile'] &&
+        data.browser is string && data.browser.size() >= 1 && data.browser.size() <= 64 &&
+        data.os is string && data.os.size() >= 1 && data.os.size() <= 64 &&
+        data.revoked is bool &&
+        data.lastActiveAt is timestamp &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFolderItem(data, userId, folderId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'parentId',
+          'isTrashed', 'trashedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'parentId',
+          'isTrashed', 'trashedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == folderId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 128 &&
+        (data.parentId == null || (isValidId(data.parentId) && data.parentId != folderId)) &&
+        data.isTrashed is bool &&
+        (data.trashedAt == null || data.trashedAt is timestamp) &&
+        ((data.isTrashed == true && data.trashedAt is timestamp) || (data.isTrashed == false && data.trashedAt == null)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFileItem(data, userId, fileId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'mimeType', 'category', 'sizeBytes',
+          'folderId', 'storageKey', 'isShared', 'shareToken', 'sharedAt',
+          'isTrashed', 'trashedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'mimeType', 'category', 'sizeBytes',
+          'folderId', 'storageKey', 'isShared', 'shareToken', 'sharedAt',
+          'isTrashed', 'trashedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == fileId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 255 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 160 &&
+        data.category in ['image', 'video', 'audio', 'pdf', 'document', 'archive', 'other'] &&
+        data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 2147483648 &&
+        (data.folderId == null || isValidId(data.folderId)) &&
+        data.storageKey is string && data.storageKey.size() >= 3 && data.storageKey.size() <= 300 &&
+        data.storageKey == (userId + '/' + fileId) &&
+        data.isShared is bool &&
+        (data.shareToken == null || (isValidId(data.shareToken) && data.shareToken.size() >= 12)) &&
+        (data.sharedAt == null || data.sharedAt is timestamp) &&
+        ((data.isShared == true && data.shareToken is string && data.sharedAt is timestamp) ||
+         (data.isShared == false && data.shareToken == null && data.sharedAt == null)) &&
+        data.isTrashed is bool &&
+        (data.trashedAt == null || data.trashedAt is timestamp) &&
+        ((data.isTrashed == true && data.trashedAt is timestamp) || (data.isTrashed == false && data.trashedAt == null)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().usedBytes == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update profile display name / avatar
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']) ||
+          // Action: Change storage plan
+          incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'storageLimitBytes', 'updatedAt']) ||
+          // Action: Synchronize used storage bytes
+          incoming().diff(existing()).affectedKeys().hasOnly(['usedBytes', 'updatedAt']) ||
+          // Action: Revoke all active sessions across devices
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['tokensValidAfter', 'updatedAt']) &&
+            incoming().tokensValidAfter >= existing().tokensValidAfter
+          )
+        );
+
+      allow delete: if false;
+
+      // Connected Devices Subcollection
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) &&
+          isValidId(deviceId) &&
+          isOwner(userId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow list: if isValidId(userId) &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(deviceId) &&
+          isOwner(userId) &&
+          isValidConnectedDevice(incoming(), userId, deviceId) &&
+          incoming().revoked == false &&
+          incoming().createdAt == request.time &&
+          incoming().lastActiveAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isValidId(userId) &&
+          isValidId(deviceId) &&
+          isOwner(userId) &&
+          isValidConnectedDevice(incoming(), userId, deviceId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          (
+            // Action: Heartbeat / refresh device activity
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'browser', 'os', 'lastActiveAt']) &&
+              incoming().lastActiveAt == request.time
+            ) ||
+            // Action: Revoke specific device session
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'lastActiveAt']) &&
+              incoming().revoked == true &&
+              incoming().lastActiveAt == request.time
+            )
+          );
+
+        allow delete: if isValidId(userId) &&
+          isValidId(deviceId) &&
+          isOwner(userId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+
+      // Folders Subcollection
+      match /folders/{folderId} {
+        allow get: if isValidId(userId) &&
+          isValidId(folderId) &&
+          isOwner(userId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow list: if isValidId(userId) &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(folderId) &&
+          isOwner(userId) &&
+          isValidFolderItem(incoming(), userId, folderId) &&
+          incoming().isTrashed == false &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          (
+            incoming().parentId == null ||
+            exists(/databases/$(database)/documents/users/$(userId)/folders/$(incoming().parentId))
+          );
+
+        allow update: if isValidId(userId) &&
+          isValidId(folderId) &&
+          isOwner(userId) &&
+          isValidFolderItem(incoming(), userId, folderId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          (
+            // Action: Rename folder
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+            // Action: Move folder
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['parentId', 'updatedAt']) &&
+              (
+                incoming().parentId == null ||
+                exists(/databases/$(database)/documents/users/$(userId)/folders/$(incoming().parentId))
+              )
+            ) ||
+            // Action: Trash or restore folder (optionally moving to root if parent missing)
+            incoming().diff(existing()).affectedKeys().hasOnly(['isTrashed', 'trashedAt', 'parentId', 'updatedAt'])
+          );
+
+        allow delete: if isValidId(userId) &&
+          isValidId(folderId) &&
+          isOwner(userId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+
+      // Files Subcollection
+      match /files/{fileId} {
+        allow get: if isValidId(userId) &&
+          isValidId(fileId) &&
+          isOwner(userId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow list: if isValidId(userId) &&
+          isOwner(userId) &&
+          resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(fileId) &&
+          isOwner(userId) &&
+          isValidFileItem(incoming(), userId, fileId) &&
+          incoming().isTrashed == false &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          (
+            incoming().folderId == null ||
+            exists(/databases/$(database)/documents/users/$(userId)/folders/$(incoming().folderId))
+          );
+
+        allow update: if isValidId(userId) &&
+          isValidId(fileId) &&
+          isOwner(userId) &&
+          isValidFileItem(incoming(), userId, fileId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().storageKey == existing().storageKey &&
+          incoming().sizeBytes == existing().sizeBytes &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          (
+            // Action: Rename file
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+            // Action: Move file to another folder
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'updatedAt']) &&
+              (
+                incoming().folderId == null ||
+                exists(/databases/$(database)/documents/users/$(userId)/folders/$(incoming().folderId))
+              )
+            ) ||
+            // Action: Trash or restore file
+            incoming().diff(existing()).affectedKeys().hasOnly(['isTrashed', 'trashedAt', 'folderId', 'updatedAt']) ||
+            // Action: Share or unshare file
+            incoming().diff(existing()).affectedKeys().hasOnly(['isShared', 'shareToken', 'sharedAt', 'updatedAt'])
+          );
+
+        allow delete: if isValidId(userId) &&
+          isValidId(fileId) &&
+          isOwner(userId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+    }
+  }
+}
