@@ -13,6 +13,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -57,7 +59,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.14'
           cache-provider: 'basic'
 
       - name: Build Standalone Android APK
@@ -75,3 +77,13 @@ jobs:
           name: MyCloudDrive-APK
           path: MyCloudDrive.apk
           retention-days: 30
+
+      - name: Publish Direct APK Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-v1.0.${{ github.run_number }}"
+          gh release create "$TAG" MyCloudDrive.apk \
+            --title "MyCloud Drive APK ($TAG)" \
+            --notes "Standalone Android APK (bundled UI + cloud drive sync)." \
+            --latest || echo "Release publish skipped (Artifacts still uploaded above)."
