@@ -27,7 +27,7 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ inputs.cloud_api_url || 'https://ais-pre-ekgprwq6hc6mtrsy7m6daw-908692435717.asia-southeast1.run.app' }}
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
           rm -rf android-app/app/src/main/assets
           mkdir -p android-app/app/src/main/assets
