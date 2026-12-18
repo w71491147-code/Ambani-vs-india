@@ -56,11 +56,21 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+      - name: Cache Gradle packages
+        uses: actions/cache@v5
         with:
-          gradle-version: '8.14'
-          cache-provider: 'basic'
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-8.14.3-${{ hashFiles('android-app/**/*.gradle*') }}
+          restore-keys: gradle-8.14.3-
+
+      - name: Set up Gradle 8.14.3
+        run: |
+          GRADLE_DIR="$RUNNER_TEMP/gradle-8.14.3"
+          curl -fsSL "https://services.gradle.org/distributions/gradle-8.14.3-bin.zip" -o "$RUNNER_TEMP/gradle.zip"
+          unzip -oq "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$GRADLE_DIR/bin" >> "$GITHUB_PATH"
 
       - name: Build Standalone Android APK
         working-directory: android-app
@@ -87,3 +97,6 @@ jobs:
             --title "MyCloud Drive APK ($TAG)" \
             --notes "Standalone Android APK (bundled UI + cloud drive sync)." \
             --latest || echo "Release publish skipped (Artifacts still uploaded above)."
+          echo "### Download MyCloudDrive.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Direct APK (no sign-in needed):** https://github.com/${{ github.repository }}/releases/latest/download/MyCloudDrive.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Releases Page:** https://github.com/${{ github.repository }}/releases/latest" >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Folder, Link2Off, X } from 'lucide-react';
+import { getPublicShareOrigin } from '../lib/api';
 import { FILE_NAME_MAX_LEN, FOLDER_NAME_MAX_LEN, type FileItem, type FolderItem } from '../types';
 
 export function TextPromptModal({
@@ -133,7 +134,7 @@ export function ShareFileModal({
 
   const shareUrl =
     file.isShared && file.shareToken
-      ? `${window.location.origin}/s/${file.shareToken}`
+      ? `${getPublicShareOrigin()}/s/${file.shareToken}`
       : '';
 
   const handleToggle = async (enabled: boolean) => {

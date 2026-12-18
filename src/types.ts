@@ -9,11 +9,12 @@ export const FILE_NAME_MAX_LEN = 255;
 
 export type StoragePlan = 'free' | 'premium';
 export type FileCategory = 'image' | 'video' | 'audio' | 'pdf' | 'document' | 'archive' | 'other';
-export type NavSection = 'home' | 'files' | 'recent' | 'shared' | 'trash' | 'settings';
+export type NavSection = 'home' | 'files' | 'network' | 'recent' | 'shared' | 'trash' | 'settings';
 export type SortField = 'name' | 'size' | 'date';
 export type SortDirection = 'asc' | 'desc';
 export type ViewMode = 'grid' | 'list';
 export type DeviceType = 'desktop' | 'tablet' | 'mobile';
+export type NetworkPermission = 'read' | 'write';
 
 export interface UserProfile {
   uid: string;
@@ -81,4 +82,57 @@ export interface UploadTask {
   status: UploadStatus;
   errorMessage?: string;
   abortFn?: () => void;
+}
+
+export interface WebDavState {
+  enabled: boolean;
+  username: string;
+  createdAt: number | null;
+  lastUsedAt: number | null;
+}
+
+export interface NetworkLinkRecord {
+  id: string;
+  label: string;
+  token: string;
+  pairCode: string;
+  permission: NetworkPermission;
+  folderId: string | null;
+  expiresAt: number | null;
+  createdAt: number;
+  lastAccessedAt: number | null;
+  lastDeviceInfo: string | null;
+}
+
+export interface PortalFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PortalFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  folderId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NetworkPortalBrowseResponse {
+  ownerName: string;
+  label: string;
+  permission: NetworkPermission;
+  rootFolderId: string | null;
+  rootFolderName: string;
+  expiresAt: number | null;
+  plan: StoragePlan;
+  usedBytes: number;
+  storageLimitBytes: number;
+  remainingBytes: number;
+  folders: PortalFolder[];
+  files: PortalFile[];
 }

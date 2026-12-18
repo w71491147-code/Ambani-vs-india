@@ -29,6 +29,7 @@ import {
   List,
   Loader2,
   Moon,
+  Network,
   Search,
   Settings,
   Share2,
@@ -49,15 +50,19 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CategoryIcon, categoryTintClass, FileGridCard, FolderGridCard } from './components/FileCardAndRow';
 import { FilePreviewModal } from './components/FilePreviewModal';
+import { NetworkPortalView } from './components/NetworkPortalView';
+import { NetworkStorageView } from './components/NetworkStorageView';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { SharedPublicView } from './components/SharedPublicView';
 import { UploadQueueDrawer } from './components/UploadQueueDrawer';
 import {
   deleteBackendFile,
+  deleteBackendFolder,
   fetchStorageSummary,
   issueMediaTicket,
   revokeAllBackendSessions,
   setBackendFileShare,
+  syncNetworkManifest,
   updateBackendStoragePlan,
   uploadFileWithProgress,
 } from './lib/api';
@@ -88,9 +93,27 @@ import {
 } from './types';
 
 function MyCloudApp() {
-  // Check if current URL is a public share link (/s/:shareToken)
-  const shareMatch = /^\/s\/([a-zA-Z0-9_-]{8,128})$/.exec(window.location.pathname);
+  const [pathname, setPathname] = useState<string>(() => window.location.pathname);
+
+  useEffect(() => {
+    const onPop = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const navigatePath = useCallback((nextPath: string) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+  }, []);
+
+  // Check if current URL is a public share link (/s/:shareToken) or cross-device network portal (/connect or /net/:token)
+  const shareMatch = /^\/s\/([a-zA-Z0-9_-]{8,128})$/.exec(pathname);
   const publicShareToken = shareMatch ? shareMatch[1] : null;
+  const netMatch = /^\/net\/([a-zA-Z0-9_-]{8,128})$/.exec(pathname);
+  const isConnectRoute = pathname === '/connect' || netMatch !== null;
+  const networkPortalToken = netMatch ? netMatch[1] : null;
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -124,15 +147,35 @@ function MyCloudApp() {
     );
   }
 
-  return <AuthenticatedDrive darkMode={darkMode} onToggleDarkMode={toggleDarkMode} />;
+  if (isConnectRoute) {
+    return (
+      <NetworkPortalView
+        initialToken={networkPortalToken}
+        darkMode={darkMode}
+        onToggleDarkMode={toggleDarkMode}
+        onOpenPortalToken={(tok) => navigatePath(`/net/${tok}`)}
+        onBackToSignIn={() => navigatePath('/')}
+      />
+    );
+  }
+
+  return (
+    <AuthenticatedDrive
+      darkMode={darkMode}
+      onToggleDarkMode={toggleDarkMode}
+      onOpenPairConnect={() => navigatePath('/connect')}
+    />
+  );
 }
 
 function AuthenticatedDrive({
   darkMode,
   onToggleDarkMode,
+  onOpenPairConnect,
 }: {
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onOpenPairConnect: () => void;
 }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -418,6 +461,123 @@ function AuthenticatedDrive({
     []
   );
 
+  // Bidirectional reconciliation between Firestore tree and server disk manifest (WebDAV + Paired Devices)
+  const syncingManifestRef = useRef(false);
+  const reconcileNetworkStorage = useCallback(async () => {
+    if (!verifiedUid || !profile || syncingManifestRef.current) return;
+    syncingManifestRef.current = true;
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) return;
+
+      const res = await syncNetworkManifest(
+        {
+          ownerName: profile.displayName,
+          folders: folders.map((f) => ({
+            id: f.id,
+            name: f.name,
+            parentId: f.parentId,
+            isTrashed: f.isTrashed,
+            createdAtMs: timestampToMillis(f.createdAt),
+            updatedAtMs: timestampToMillis(f.updatedAt),
+          })),
+          files: files.map((f) => ({
+            id: f.id,
+            name: f.name,
+            folderId: f.folderId,
+            isTrashed: f.isTrashed,
+            updatedAtMs: timestampToMillis(f.updatedAt),
+          })),
+          knownFolderIds: folders.map((f) => f.id),
+          knownFileIds: files.map((f) => f.id),
+        },
+        token
+      );
+
+      // Import folders created via WebDAV or another paired device (parents before children)
+      if (res.externalFolders.length > 0) {
+        const remaining = [...res.externalFolders];
+        const createdSet = new Set(folders.map((f) => f.id));
+        let guard = remaining.length + 2;
+        while (remaining.length > 0 && guard > 0) {
+          guard -= 1;
+          for (let i = remaining.length - 1; i >= 0; i -= 1) {
+            const extF = remaining[i];
+            if (!extF.parentId || createdSet.has(extF.parentId)) {
+              await setDoc(doc(db, 'users', verifiedUid, 'folders', extF.id), {
+                id: extF.id,
+                ownerId: verifiedUid,
+                name: extF.name.slice(0, FOLDER_NAME_MAX_LEN),
+                parentId: extF.parentId || null,
+                isTrashed: false,
+                trashedAt: null,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              createdSet.add(extF.id);
+              remaining.splice(i, 1);
+            }
+          }
+        }
+      }
+
+      // Import files uploaded from WebDAV or another paired device
+      if (res.externalFiles.length > 0) {
+        for (const extFile of res.externalFiles) {
+          const safeName = (extFile.name || 'untitled').slice(0, FILE_NAME_MAX_LEN);
+          const mimeType = (extFile.mimeType || 'application/octet-stream').slice(0, 160);
+          await setDoc(doc(db, 'users', verifiedUid, 'files', extFile.id), {
+            id: extFile.id,
+            ownerId: verifiedUid,
+            name: safeName,
+            mimeType,
+            category: detectFileCategory(mimeType, safeName),
+            sizeBytes: extFile.sizeBytes,
+            folderId: extFile.folderId || null,
+            storageKey: `${verifiedUid}/${extFile.id}`,
+            isShared: false,
+            shareToken: null,
+            sharedAt: null,
+            isTrashed: false,
+            trashedAt: null,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      const clampedUsed = Math.min(res.usedBytes, res.storageLimitBytes);
+      if (profile.usedBytes !== clampedUsed) {
+        await updateDoc(doc(db, 'users', verifiedUid), {
+          usedBytes: clampedUsed,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // ignore background sync transient failures
+    } finally {
+      syncingManifestRef.current = false;
+    }
+  }, [verifiedUid, profile, folders, files]);
+
+  useEffect(() => {
+    if (!verifiedUid || !profile) return;
+    const timer = window.setTimeout(() => {
+      void reconcileNetworkStorage();
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [verifiedUid, profile, folders, files, reconcileNetworkStorage]);
+
+  useEffect(() => {
+    if (!verifiedUid || !profile) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void reconcileNetworkStorage();
+      }
+    }, 12_000);
+    return () => window.clearInterval(interval);
+  }, [verifiedUid, profile, reconcileNetworkStorage]);
+
   // Real multi-file cloud upload with quota check & real cancelation
   const handleFilesSelected = useCallback(
     async (fileList: FileList | File[]) => {
@@ -481,6 +641,7 @@ function AuthenticatedDrive({
         const { promise, cancel } = uploadFileWithProgress({
           file,
           fileId,
+          folderId: targetFolderId,
           idToken: token,
           onProgress: (pct) => {
             setUploadTasks((prev) =>
@@ -757,6 +918,7 @@ function AuthenticatedDrive({
     batch.delete(doc(db, 'users', verifiedUid, 'folders', folder.id));
     await batch.commit();
     if (token) {
+      await deleteBackendFolder(folder.id, token).catch(() => undefined);
       await syncUsedBytesFromBackend(verifiedUid);
     }
   };
@@ -1051,6 +1213,7 @@ function AuthenticatedDrive({
         }}
         darkMode={darkMode}
         onToggleDarkMode={onToggleDarkMode}
+        onOpenPairConnect={onOpenPairConnect}
       />
     );
   }
@@ -1060,13 +1223,14 @@ function AuthenticatedDrive({
   const remainingBytes = Math.max(0, limitBytes - usedBytes);
   const usedPercent = Math.min(100, Math.round((usedBytes / Math.max(1, limitBytes)) * 100));
 
-  const navItems: { id: NavSection; label: string; mobileLabel: string; icon: typeof Home }[] = [
-    { id: 'home', label: 'Home', mobileLabel: 'Home', icon: Home },
-    { id: 'files', label: 'My Files', mobileLabel: 'Files', icon: Folder },
-    { id: 'recent', label: 'Recent', mobileLabel: 'Recent', icon: Clock },
-    { id: 'shared', label: 'Shared', mobileLabel: 'Shared', icon: Share2 },
-    { id: 'trash', label: 'Trash', mobileLabel: 'Trash', icon: Trash2 },
-    { id: 'settings', label: 'Account & Settings', mobileLabel: 'Account', icon: Settings },
+  const navItems: { id: NavSection; label: string; mobileLabel: string; icon: typeof Home; showMobile?: boolean }[] = [
+    { id: 'home', label: 'Home', mobileLabel: 'Home', icon: Home, showMobile: true },
+    { id: 'files', label: 'My Files', mobileLabel: 'Files', icon: Folder, showMobile: true },
+    { id: 'network', label: 'Network Storage', mobileLabel: 'Network', icon: Network, showMobile: true },
+    { id: 'recent', label: 'Recent', mobileLabel: 'Recent', icon: Clock, showMobile: false },
+    { id: 'shared', label: 'Shared', mobileLabel: 'Shared', icon: Share2, showMobile: true },
+    { id: 'trash', label: 'Trash', mobileLabel: 'Trash', icon: Trash2, showMobile: true },
+    { id: 'settings', label: 'Account & Settings', mobileLabel: 'Account', icon: Settings, showMobile: true },
   ];
 
   const totalSelected = selectedFileIds.size + selectedFolderIds.size;
@@ -1222,7 +1386,7 @@ function AuthenticatedDrive({
           </div>
 
           {/* Search Input */}
-          {navSection !== 'settings' ? (
+          {navSection !== 'settings' && navSection !== 'network' ? (
             <div className="relative flex-1 max-w-xl">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -1281,6 +1445,11 @@ function AuthenticatedDrive({
               <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
               <p className="text-sm">Synchronizing your cloud drive...</p>
             </div>
+          ) : navSection === 'network' && profile ? (
+            <NetworkStorageView
+              folders={folders}
+              onRefreshSync={reconcileNetworkStorage}
+            />
           ) : navSection === 'settings' && profile ? (
             <AccountSettingsView
               profile={profile}
@@ -1334,6 +1503,14 @@ function AuthenticatedDrive({
                     >
                       <FolderPlus className="w-4 h-4" />
                       <span>New Folder</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNavSection('network')}
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold bg-white/15 hover:bg-white/25 text-white transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Network className="w-4 h-4" />
+                      <span>Use on Another Device</span>
                     </button>
                   </div>
                 </div>
@@ -1962,28 +2139,30 @@ function AuthenticatedDrive({
         aria-label="Mobile bottom navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-6 h-16 pb-safe"
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = navSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setNavSection(item.id);
-                if (item.id !== 'files') setCurrentFolderId(null);
-              }}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-                active
-                  ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="truncate max-w-full px-1">{item.mobileLabel}</span>
-            </button>
-          );
-        })}
+        {navItems
+          .filter((item) => item.showMobile !== false)
+          .map((item) => {
+            const Icon = item.icon;
+            const active = navSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setNavSection(item.id);
+                  if (item.id !== 'files') setCurrentFolderId(null);
+                }}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'text-blue-600 dark:text-blue-400 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-full px-1">{item.mobileLabel}</span>
+              </button>
+            );
+          })}
       </nav>
 
       {/* Drag & Drop Overlay */}

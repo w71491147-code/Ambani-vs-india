@@ -10,9 +10,14 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(decimals)} ${units[exp]}`;
 }
 
-export function formatTimestamp(ts?: Timestamp | null): string {
+export function formatTimestamp(ts?: Timestamp | number | null): string {
   if (!ts) return 'Just now';
-  const date = typeof ts.toDate === 'function' ? ts.toDate() : new Date();
+  const date =
+    typeof ts === 'number'
+      ? new Date(ts)
+      : typeof ts.toDate === 'function'
+        ? ts.toDate()
+        : new Date();
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
@@ -20,9 +25,14 @@ export function formatTimestamp(ts?: Timestamp | null): string {
   }).format(date);
 }
 
-export function formatRelativeTime(ts?: Timestamp | null): string {
+export function formatRelativeTime(ts?: Timestamp | number | null): string {
   if (!ts) return 'Active now';
-  const date = typeof ts.toDate === 'function' ? ts.toDate() : new Date();
+  const date =
+    typeof ts === 'number'
+      ? new Date(ts)
+      : typeof ts.toDate === 'function'
+        ? ts.toDate()
+        : new Date();
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 60) return 'Active now';
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
